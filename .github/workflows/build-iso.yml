@@ -1,1 +1,55 @@
+name: Build FlynnIsBored OS ISO
 
+on:
+  workflow_dispatch:        # manual "Run workflow" button
+  push:
+    branches:
+      - main
+    paths:
+      - build.sh            # rebuild whenever the recipe changes
+      - .github/workflows/build-iso.yml
+    tags:
+      - "v*"
+  schedule:
+    - cron: "0 17 1 * *"    # monthly: 1st of each month, 17:00 UTC (3am Brisbane)
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Check out repo
+        uses: actions/checkout@v4
+
+      - name: Free up disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo docker image prune --all --force
+          df -h /
+
+      - name: Build ISO inside a Debian trixie container
+        run: |
+          chmod +x build.sh
+          docker run --rm --privileged \
+            -v "$PWD":/work -w /work \
+            debian:trixie \
+            bash -c "apt-get update && apt-get install -y ca-certificates && ./build.sh"
+
+      - name: Show result
+        run: ls -lh flynnisbored-build/*.iso
+
+      - name: Upload ISO
+        uses: actions/upload-artifact@v4
+        with:
+          name: FlynnIsBored-OS-2.0-iso
+          path: flynnisbored-build/FlynnIsBored-OS-*.iso
+          compression-level: 0
+          retention-days: 30
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: flynnisbored-build/build.log
+          if-no-files-found: ignore
